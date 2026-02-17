@@ -6,7 +6,7 @@ export class SQLiteService {
 
   private db: any;
   private _database: any;
-
+private isInitializing = false;
   readonly ready = signal(false);
 
   async init(): Promise<void> {
@@ -39,10 +39,12 @@ if (saved) {
         'SELECT last_insert_rowid() as id'
       );
 
-      const lastId = res[0].values[0][0];
+      const lastId = res[0]?.values?.[0]?.[0];
 
       // Persist AFTER reading id
-      this.persist();
+      if (!this.isInitializing) {
+        this.persist();
+      }
 
       return { changes: { lastId } };
     },
@@ -63,20 +65,31 @@ if (saved) {
         this.db.exec(sql);
       }
     };
-
+this.isInitializing = true;
     await this.createTables();
-
+    this.isInitializing = false;
+this.persist();
     this.ready.set(true);
     console.log('✅ SQL.js initialized');
     // DEBUG ONLY
 (window as any).sqlite = this;
   }
 
-  private persist() {
+private persist() {
+  if (this.isInitializing) return;
+
   const data = this.db.export();
-  const base64 = btoa(String.fromCharCode(...data));
-  localStorage.setItem('construction-db', base64);
+  const blob = new Blob([data]);
+  const reader = new FileReader();
+
+  reader.onloadend = () => {
+    const base64 = reader.result as string;
+    localStorage.setItem('construction-db', base64.split(',')[1]);
+  };
+
+  reader.readAsDataURL(blob);
 }
+
 
 
   // ✅ THIS now behaves exactly like Capacitor
@@ -130,7 +143,18 @@ async run(sql: string, params: any[] = []):
         isActive INTEGER,
         UNIQUE(projectId, name)
       );`,
-        
+      `
+      CREATE TABLE IF NOT EXISTS substages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        stageId INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        sequence INTEGER,
+        budget REAL,
+        isActive INTEGER DEFAULT 1,
+        UNIQUE(stageId, name)
+      );
+      `,
+       
       `CREATE TABLE IF NOT EXISTS stage_templates (
         id INTEGER PRIMARY KEY,
         name TEXT,
@@ -163,19 +187,23 @@ async run(sql: string, params: any[] = []):
         );`,
       
         `CREATE TABLE IF NOT EXISTS transactions (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        projectId INTEGER,
-        stageId INTEGER,
-        vendorId INTEGER,
-        date TEXT,
-        entryType TEXT,
-        paymentMode TEXT,
-        totalAmount REAL,
-        creditAmount REAL,
-        comments TEXT,
-        createdBy INTEGER,
-        createdAt TEXT
-      );`,
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          projectId INTEGER,
+          stageId INTEGER,
+          subStageId INTEGER,
+          vendorId INTEGER,
+          contractId INTEGER,
+          date TEXT,
+          entryType TEXT,
+          paymentMode TEXT,
+          totalAmount REAL,
+          creditAmount REAL,
+          comments TEXT,
+          createdBy INTEGER,
+          createdAt TEXT,
+          receiptNo TEXT
+        );
+      `,
       `CREATE TABLE IF NOT EXISTS transaction_items (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         transactionId INTEGER,
@@ -206,11 +234,119 @@ async run(sql: string, params: any[] = []):
         isRead INTEGER,
         createdAt TEXT
       );`
+    ,
+    `
+        CREATE TABLE IF NOT EXISTS payments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        transactionId INTEGER,
+        milestoneId INTEGER,
+        amount REAL,
+        paymentMode TEXT,
+        paidAt TEXT,
+        remarks TEXT,
+        createdBy INTEGER,
+        createdAt TEXT
+      );
+    `,
+    
+    `CREATE TABLE IF NOT EXISTS contracts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      projectId INTEGER NOT NULL,
+      vendorId INTEGER NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT,
+      totalAmount REAL NOT NULL,
+      startDate TEXT,
+      endDate TEXT,
+      createdBy INTEGER,
+      createdAt TEXT
+    );`,
+      `CREATE TABLE IF NOT EXISTS contract_milestones (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      contractId INTEGER NOT NULL,
+      stageId INTEGER,
+      title TEXT NOT NULL,
+      percentage REAL,
+      plannedAmount REAL NOT NULL,
+      dueDate TEXT,
+      isCompleted INTEGER DEFAULT 0
+    );`,
+
+
     ];
 
     for (const q of queries) {
       this.db.exec(q);
     }
+// ✅ CREATE INDEXES (Performance Optimization)
+
+this.db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_contracts_project
+  ON contracts(projectId);
+`);
+
+this.db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_contracts_vendor
+  ON contracts(vendorId);
+`);
+
+this.db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_milestones_contract
+  ON contract_milestones(contractId);
+`);
+this.db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_transactions_stage
+  ON transactions(stageId);
+`);
+
+this.db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_transactions_project
+  ON transactions(projectId);
+`);
+
+this.db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_transactions_vendor
+  ON transactions(vendorId);
+`);
+
+this.db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_transactions_date
+  ON transactions(date);
+`);
+
+this.db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_payments_transaction
+  ON payments(transactionId);
+`);
+
+this.db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_substages_stage
+  ON substages(stageId);
+`);
+
+this.db.exec(`
+  CREATE INDEX IF NOT EXISTS idx_transactions_substage
+  ON transactions(subStageId);
+`);
+
+
+
+
+
+
+
+
+
+
+
+
+//this.persist();
+
+
+
+
+
+
     // ✅ Seed stage templates only once (App Configuration)
 const checkStmt = this.db.prepare(
   `SELECT COUNT(*) as count FROM stage_templates`
@@ -225,6 +361,7 @@ if (count === 0) {
 
   this.db.exec(`
     INSERT INTO stage_templates (name, defaultSequence) VALUES
+    ('Pre-Construction', 0),
     ('Excavation', 1),
     ('PCC', 2),
     ('RCC', 3),
@@ -235,7 +372,37 @@ if (count === 0) {
     ('Paint', 8);
   `);
 
-  this.persist(); // important: save to localStorage
+  //this.persist(); // important: save to localStorage
+}
+// Seed default substages if empty
+const subCheck = this.db.prepare(
+  `SELECT COUNT(*) as count FROM substages`
+);
+
+subCheck.step();
+const subCount = subCheck.getAsObject().count as number;
+subCheck.free();
+
+if (subCount === 0) {
+  console.log('🌱 Seeding substages...');
+
+  // Example static seeding
+  this.db.exec(`
+
+    INSERT INTO substages (stageId, name, sequence)
+SELECT id,
+  CASE name
+    WHEN 'Pre-Construction' THEN 'Setup'
+    WHEN 'Excavation' THEN 'Digging'
+    WHEN 'RCC' THEN 'Slab Casting'
+    ELSE 'General'
+  END,
+  1
+FROM stages;
+
+  `);
+
+  //this.persist();
 }
 
   }

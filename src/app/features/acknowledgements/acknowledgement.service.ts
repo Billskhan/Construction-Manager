@@ -21,7 +21,7 @@ export class AcknowledgementService {
   }
 
   confirm(id: number) {
-    return this.sqlite.database.run(
+    return this.sqlite.run(
       `
       UPDATE acknowledgements
       SET status = 'CONFIRMED',
@@ -33,7 +33,7 @@ export class AcknowledgementService {
   }
 
   reject(id: number, comment: string) {
-    return this.sqlite.database.run(
+    return this.sqlite.run(
       `
       UPDATE acknowledgements
       SET status = 'REJECTED',

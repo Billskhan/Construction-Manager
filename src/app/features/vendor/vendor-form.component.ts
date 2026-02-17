@@ -419,7 +419,7 @@ async save() {
   // =============================
   else {
 
-    const result = await this.vendorService.create({
+    const vendorId = await this.vendorService.create({
   name: this.name,
   addressLine1: this.addressLine1,
   addressLine2: this.addressLine2,
@@ -434,12 +434,28 @@ async save() {
   createdBy: user.id
 });
 
+//     const result = await this.vendorService.create({
+//   name: this.name,
+//   addressLine1: this.addressLine1,
+//   addressLine2: this.addressLine2,
+//   city: this.city,
+//   contactPerson1: this.contactPerson1,
+//   contactNumber1: this.contactNumber1,
+//   contactPerson2: this.contactPerson2,
+//   contactNumber2: this.contactNumber2,
+//   dealsIn: this.dealsIn,
+//   vendorType: this.vendorType,
+//   isPublic: this.isManager ? (this.isPublic ? 1 : 0) : 0,
+//   createdBy: user.id
+// });
 
-    const vendorId = result.changes.lastId as number;
 
-    for (const pid of this.selectedProjects) {
-      await this.vendorService.attachToProject(pid, vendorId);
-    }
+//     //const vendorId = result.changes.lastId as number;
+
+
+//     for (const pid of this.selectedProjects) {
+//       await this.vendorService.attachToProject(pid, vendorId);
+//     }
   }
 
   this.router.navigate(['/vendor/dashboard']);

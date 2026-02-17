@@ -5,4 +5,5 @@ export interface Stage {
   sequence: number;
   budget?: number;
   isActive: boolean;
+  actual?: number;
 }

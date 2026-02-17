@@ -1,4 +1,5 @@
 export type VendorType = 'Material' | 'Contractor' | 'Service';
+export const DEFAULT_VENDOR_TYPE: VendorType = 'Material';
 
 // export interface Vendor {
 //   id: number;

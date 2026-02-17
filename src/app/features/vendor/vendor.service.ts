@@ -39,7 +39,7 @@ export class VendorService {
 
 async create(vendor: CreateVendorDto)
  {
-  return await this.sqlite.run(
+  const result = await this.sqlite.run(
     `INSERT INTO vendors
      (name, addressLine1, addressLine2, city,
       contactPerson1, contactNumber1,
@@ -62,6 +62,7 @@ async create(vendor: CreateVendorDto)
       new Date().toISOString()
     ]
   );
+  return result.changes.lastId; 
 }
 
 

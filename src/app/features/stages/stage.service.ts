@@ -10,24 +10,30 @@ export class StageService {
   async getByProject(projectId: number): Promise<Stage[]> {
    // await this.sqlite.init();  
     const res = await this.sqlite.query(
-      `SELECT * FROM stages 
-       WHERE projectId = ? 
-       ORDER BY sequence`,
+      ` SELECT 
+      s.id,
+      s.projectId,
+      s.name,
+      s.sequence,
+      s.budget,
+      s.isActive,
+
+      COALESCE(SUM(t.totalAmount), 0) AS actual
+
+    FROM stages s
+
+    LEFT JOIN transactions t
+      ON t.stageId = s.id
+      AND t.projectId = s.projectId
+
+    WHERE s.projectId = ?
+
+    GROUP BY s.id
+    ORDER BY s.sequence
+    `,
       [projectId]
     );
-
-
-
-    console.log('STAGES RAW:', await this.sqlite.query(
-  `SELECT * FROM stages WHERE projectId = ?`,
-  [projectId]
-));
-
     return res.values ?? [];
-
-
-
-
   }
 
   async create(stage: Stage) {

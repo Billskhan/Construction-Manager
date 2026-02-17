@@ -9,7 +9,7 @@ export class NotificationService {
 
   async create(notification: AppNotification) {
     await this.sqlite.init();  
-    await this.sqlite.database.run(
+    await this.sqlite.run(
       `INSERT INTO notifications
        (userId, transactionId, title, message, isRead, createdAt)
        VALUES (?, ?, ?, ?, ?, ?)`,
@@ -36,7 +36,7 @@ export class NotificationService {
   }
 
   async markAsRead(id: number) {
-    await this.sqlite.database.run(
+    await this.sqlite.run(
       `UPDATE notifications SET isRead = 1 WHERE id = ?`,
       [id]
     );

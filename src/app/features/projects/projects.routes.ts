@@ -33,6 +33,13 @@ export const PROJECT_ROUTES: Routes = [
       .then(m => m.STAGE_ROUTES),
 },
 {
+  path: ':id/contracts',
+  loadChildren: () =>
+    import('../contracts/contracts.routes')
+      .then(m => m.CONTRACT_ROUTES),
+},
+
+{
   path: ':id',
   component: ProjectDashboardComponent,
 }
