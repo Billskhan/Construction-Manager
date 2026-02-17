@@ -10,6 +10,7 @@ import { PaymentMode, EntryType }  from '../../shared/models/transaction.model';
 import { ContractStore } from '../contracts/contract.store';
 import { SubStageStore } from '../substages/substage.store';
 import { DEFAULT_VENDOR_TYPE } from '../../shared/models/vendor.model';
+import { detectVendorType } from '../../shared/utils/vendor-type-detector';
 
 @Component({
   standalone: true,
@@ -162,11 +163,15 @@ import { DEFAULT_VENDOR_TYPE } from '../../shared/models/vendor.model';
         </strong>
       </div>
 
-      @if (totalAmount > selectedContractUtilization.remaining) {
-        <div class="warning">
-          ⚠ Transaction exceeds contract remaining
-        </div>
-      }
+@if (
+  selectedContractUtilization &&
+  totalAmount > selectedContractUtilization.remaining
+) {
+  <div class="warning-card">
+    ⚠ Transaction exceeds contract remaining amount
+  </div>
+}
+
 
     </div>
   }
@@ -525,7 +530,7 @@ isValid(): boolean {
     !!this.date &&
     !!this.stageId &&
     !!this.subStageId &&
-    !!this.vendorId &&
+    !!this.vendorInput?.trim() &&
     this.items.length > 0 &&
     this.items.every(i =>
       i.itemName?.trim() &&
@@ -543,10 +548,15 @@ isValid(): boolean {
 
 async save() {
 
-  // 🔍 Try to match typed vendor with existing vendor
+  const normalizedVendorName =
+    this.vendorInput.trim().toLowerCase();
+
+  if (!normalizedVendorName) return;
+
+  // 🔍 Try to match existing vendor
   const matchedVendor = this.vendors.find(
     v => v.name.toLowerCase().trim() ===
-         this.vendorInput.toLowerCase().trim()
+         normalizedVendorName
   );
 
   let finalVendorId: number;
@@ -554,31 +564,43 @@ async save() {
   if (matchedVendor) {
     finalVendorId = matchedVendor.id;
   } else {
-    // 🔥 Auto-create vendor
-    finalVendorId = await this.vendorService.create({
-      name: this.vendorInput,
-      vendorType: DEFAULT_VENDOR_TYPE,
-      isPublic: 0,
-      createdBy: this.auth.user()?.id
-    });
 
-    // Attach to project
+finalVendorId = await this.vendorService.create({
+  name: normalizedVendorName,
+  vendorType: detectVendorType(
+    this.entryType,
+    this.items
+  ),
+  isPublic: 0,
+  createdBy: this.auth.user()?.id
+});
+
+
     await this.vendorService.attachToProject(
       this.projectId,
       finalVendorId
     );
 
-    // Refresh vendor list
     this.vendors =
       await this.vendorService.getByProject(this.projectId);
   }
-
+this.vendorId = finalVendorId;
   await this.store.add(
     {
       projectId: this.projectId,
       stageId: this.stageId!,
+      subStageId: this.subStageId!,
       vendorId: finalVendorId,
-      ...
+      contractId: this.contractId ?? undefined,
+      date: this.date,
+      entryType: this.entryType,
+      receiptNo: this.receiptNo,
+      paymentMode: this.paymentMode,
+      totalAmount: this.totalAmount,
+      creditAmount: this.creditAmount,
+      comments: this.comments,
+      createdBy: this.auth.user()?.id,
+      ackStatus: 'PENDING'
     },
     this.items
   );
@@ -587,6 +609,7 @@ async save() {
     `/projects/${this.projectId}/transactions`
   );
 }
+
 
 
 
